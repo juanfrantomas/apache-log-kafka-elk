@@ -1,0 +1,19 @@
+"""
+Minimal logging setup.
+
+In Docker, printing to stdout/stderr is often sufficient.
+This module standardizes log format for easier troubleshooting.
+"""
+
+import logging
+import os
+
+
+def setup_logging() -> None:
+    level_name = os.getenv("LOG_LEVEL", "INFO").upper()
+    level = getattr(logging, level_name, logging.INFO)
+
+    logging.basicConfig(
+        level=level,
+        format="%(asctime)s %(levelname)s %(name)s - %(message)s",
+    )
