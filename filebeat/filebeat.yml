@@ -1,0 +1,41 @@
+filebeat.inputs:
+  - type: filestream
+    id: apache_juanfrantomas_access
+    enabled: true
+    paths:
+      - /var/log/apache2/juanfrantomas_access.log
+    fields:
+      service: juanfrantomas
+      log_type: apache_access
+    fields_under_root: true
+
+  - type: filestream
+    id: apache_jftpme_access
+    enabled: true
+    paths:
+      - /var/log/apache2/jftp.me_access.log
+    fields:
+      service: jftpme
+      log_type: apache_access
+    fields_under_root: true
+
+# Recomendado: añade metadatos del host (útil para Kibana y debugging)
+processors:
+  - add_host_metadata: {}
+
+output.kafka:
+  hosts: ["kafka:29092"]
+  topic: "apache_access_raw"
+
+  # Clave para que Kafka “pegue” cada servicio en una partición estable (hash)
+  key: "%{[service]}"
+
+  # Opcional para lab
+  required_acks: 1
+  compression: gzip
+
+logging.level: info
+
+http.enabled: true
+http.host: 0.0.0.0
+http.port: 5066

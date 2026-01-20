@@ -1,0 +1,112 @@
+services:
+  kafka:
+    image: apache/kafka:latest
+    restart: "no"
+    ports:
+      - "9092:9092"
+    environment:
+      # KRaft (combined mode: broker + controller en el mismo contenedor)
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+
+      # Listeners: host (tu máquina) + red docker + controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,PLAINTEXT_INTERNAL://:29092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092,PLAINTEXT_INTERNAL://kafka:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT_INTERNAL
+
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+
+      # Single-node friendly
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+
+      # Para laboratorio
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    # opcional: si quieres que ES/Kibana esperen a Kafka, añade healthcheck
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.2.4
+    restart: "no"
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - xpack.security.enrollment.enabled=false
+      - ES_JAVA_OPTS=-Xms1g -Xmx1g
+    ports:
+      - "9200:9200"
+    volumes:
+      - esdata:/usr/share/elasticsearch/data
+
+  kibana:
+    image: docker.elastic.co/kibana/kibana:9.2.4
+    restart: "no"
+    depends_on:
+      - elasticsearch
+    environment:
+      - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
+      - xpack.security.enabled=false
+    ports:
+      - "5601:5601"
+
+  filebeat:
+    image: docker.elastic.co/beats/filebeat:9.2.4
+    user: root
+    restart: "no"
+    depends_on:
+      - kafka
+    volumes:
+      - ./filebeat/filebeat.yml:/usr/share/filebeat/filebeat.yml:ro
+      - /var/log/apache2:/var/log/apache2:ro
+      - filebeat_data:/usr/share/filebeat/data
+    command: ["--strict.perms=false"]
+    ports:
+      - "5066:5066"
+
+  stream-processor:
+    build: ./stream-processor
+    restart: "no"
+    depends_on:
+      - kafka
+    environment:
+      KAFKA_BOOTSTRAP: kafka:29092
+      TOPIC_IN: apache_access_raw
+      TOPIC_ENRICHED: apache_access_enriched
+      TOPIC_ALERTS: apache_access_alerts
+      TOPIC_DLQ: apache_access_dlq
+      ALERT_THRESHOLD: "60"
+      SERVICE_DEFAULT: unknown
+      GROUP_ID: apache-stream-processor
+
+      # Debug options
+      DEBUGPY: "false"
+      DEBUGPY_HOST: "0.0.0.0"
+      DEBUGPY_PORT: "5678"
+      DEBUGPY_WAIT: "true"
+    ports:
+      - "5678:5678"
+    volumes:
+      # Recomendado: para poder editar el código sin rebuild (opcional)
+      - ./stream-processor/src:/app/src
+    
+  logstash:
+    image: docker.elastic.co/logstash/logstash:9.2.4
+    restart: "no"
+    depends_on:
+      - kafka
+      - elasticsearch
+    environment:
+      - LS_JAVA_OPTS=-Xms512m -Xmx512m
+    volumes:
+      - ./logstash/pipeline:/usr/share/logstash/pipeline:ro
+
+volumes:
+  esdata:
+  kafka_data:
+  filebeat_data:
+  logstash_data:
